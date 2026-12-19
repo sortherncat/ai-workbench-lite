@@ -1,0 +1,11 @@
+/config/models.yaml
+/config/secrets.env
+/config/generated_mcp_snippets/
+/data/
+*.db*
+*.log
+__pycache__/
+*.pyc
+/pet/*.app/
+.venv/
+.DS_Store

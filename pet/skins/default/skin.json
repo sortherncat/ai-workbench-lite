@@ -1,0 +1,14 @@
+{
+  "id": "default",
+  "name": "Default",
+  "license": "CC0-1.0",
+  "sprites": {
+    "idle": "idle.png",
+    "working": "working.png",
+    "alert": "alert.png"
+  },
+  "palette": {
+    "accent": "#7C5CFC"
+  },
+  "memory_budget_mb": 64
+}

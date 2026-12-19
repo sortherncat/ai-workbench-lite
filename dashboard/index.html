@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Workbench Lite · 0-Token 实时看板</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --card: #171a23;
+      --border: #262b38;
+      --text: #e6e9f0;
+      --muted: #8b93a7;
+      --blue: #4f8cff;
+      --green: #34c77b;
+      --amber: #f5a623;
+      --red: #f25f5c;
+      --purple: #9b7bff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 20px;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      font-size: 14px; line-height: 1.5;
+    }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+      flex-wrap: wrap; gap: 10px;
+    }
+    h1 { margin: 0; font-size: 18px; font-weight: 600; }
+    .meta { color: var(--muted); font-size: 12px; display: flex; gap: 12px; align-items: center; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--green); }
+    .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px;
+    }
+    .panel h2 { margin: 0 0 12px; font-size: 14px; color: var(--muted); font-weight: 600; }
+    .panel-head {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 10px; margin-bottom: 12px;
+    }
+    .panel-head h2 { margin: 0; }
+    .task {
+      border: 1px solid var(--border); border-radius: 8px; padding: 12px;
+      margin-bottom: 10px; background: #12151d;
+    }
+    .task-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+    .task-title { font-weight: 600; }
+    .badge {
+      padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+      text-transform: uppercase; white-space: nowrap;
+    }
+    .st-running { background: rgba(79,140,255,.18); color: var(--blue); }
+    .st-queued { background: rgba(155,123,255,.18); color: var(--purple); }
+    .st-pending_approval { background: rgba(245,166,35,.18); color: var(--amber); }
+    .st-awaiting_review { background: rgba(52,199,123,.18); color: var(--green); }
+    .st-approved { background: rgba(52,199,123,.3); color: #8af0b6; }
+    .st-failed, .st-timeout { background: rgba(242,95,92,.2); color: var(--red); }
+    .st-cancelled { background: rgba(139,147,167,.2); color: var(--muted); }
+    .sub { color: var(--muted); font-size: 12px; margin-top: 4px; }
+    .events {
+      margin-top: 8px; padding: 8px; background: #0c0e14; border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px;
+      max-height: 150px; overflow-y: auto; color: #b9c2d6;
+    }
+    .ev-line { margin-bottom: 3px; word-break: break-all; }
+    .actions { margin-top: 8px; display: flex; gap: 8px; }
+    button {
+      border: 1px solid var(--border); background: #202534; color: var(--text);
+      padding: 4px 10px; border-radius: 6px; cursor: pointer; font-size: 12px;
+    }
+    button:hover { background: #2a3145; }
+    button.approve { border-color: var(--green); color: var(--green); }
+    button.cancel { border-color: var(--red); color: var(--red); }
+    .worker-row, .patrol-row, .quota-row {
+      padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 12.5px;
+    }
+    .worker-row:last-child, .patrol-row:last-child, .quota-row:last-child { border-bottom: none; }
+    .quota-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .quota-track {
+      height: 5px; border-radius: 999px; background: #242938;
+      margin-top: 6px; overflow: hidden;
+    }
+    .quota-fill { height: 100%; border-radius: 999px; transition: width .25s ease; }
+    .lvl-ok { color: var(--green); }
+    .lvl-warn { color: var(--amber); }
+    .lvl-alert { color: var(--red); }
+    .summary-box {
+      margin-top: 8px; padding: 8px; border-left: 3px solid var(--green);
+      background: rgba(52,199,123,.06); font-size: 12.5px; white-space: pre-wrap;
+    }
+    .err-box {
+      margin-top: 8px; padding: 8px; border-left: 3px solid var(--red);
+      background: rgba(242,95,92,.08); font-size: 12.5px; white-space: pre-wrap; color: #ff9c9a;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: #2a3145; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3b445f; }
+
+    /* 固定高度内滚动容器 */
+    #activeTreeContainer {
+      max-height: 28vh;
+      overflow-y: auto;
+      padding-right: 6px;
+      scrollbar-color: #2a3145 var(--bg);
+      scrollbar-width: thin;
+    }
+    #tasksContainer {
+      max-height: calc(100vh - 170px);
+      overflow-y: auto;
+      padding-right: 6px;
+    }
+    #quotaContainer {
+      max-height: 24vh;
+      overflow-y: auto;
+      padding-right: 6px;
+    }
+    #workersContainer {
+      max-height: 26vh;
+      overflow-y: auto;
+      padding-right: 6px;
+    }
+    #patrolContainer {
+      max-height: 28vh;
+      overflow-y: auto;
+      padding-right: 6px;
+    }
+    .tree-panel { margin-bottom: 16px; }
+    .tree-root { padding: 2px 0; }
+    .tree-node {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 7px 10px; border-radius: 8px;
+      background: #12151d; border: 1px solid var(--border); flex-wrap: wrap;
+    }
+    .tree-node.is-root {
+      background: linear-gradient(90deg, rgba(245, 185, 66, 0.09), rgba(18, 21, 29, 0.95));
+      border-color: rgba(245, 185, 66, 0.38);
+    }
+    .tree-node-main {
+      display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap;
+    }
+    .tree-node-meta {
+      display: flex; align-items: center; gap: 8px; font-size: 12px;
+      color: var(--muted); white-space: nowrap;
+    }
+    .tree-title { font-weight: 600; color: var(--text); }
+    .tree-worker {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px; color: #c8d0e0; background: #1d2230;
+      padding: 1px 6px; border-radius: 4px; border: 1px solid #2b3245;
+    }
+    .tree-orphan {
+      font-size: 11px; color: var(--amber); background: rgba(245, 166, 35, 0.14);
+      padding: 1px 6px; border-radius: 4px; border: 1px solid rgba(245, 166, 35, 0.35);
+    }
+    .lvl-badge {
+      display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 5px;
+      font-size: 11px; font-weight: 700; letter-spacing: 0.3px; border: 1px solid transparent;
+    }
+    .lvl-P0 { background: rgba(245, 185, 66, 0.18); color: #f5b942; border-color: rgba(245, 185, 66, 0.45); }
+    .lvl-P1 { background: rgba(155, 123, 255, 0.18); color: #b197ff; border-color: rgba(155, 123, 255, 0.45); }
+    .lvl-P2 { background: rgba(79, 140, 255, 0.18); color: #6ea4ff; border-color: rgba(79, 140, 255, 0.45); }
+    .lvl-P3 { background: rgba(45, 212, 191, 0.18); color: #2dd4bf; border-color: rgba(45, 212, 191, 0.45); }
+    .tree-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
+    .tree-dot.st-online { background: var(--green); box-shadow: 0 0 6px rgba(52, 199, 123, 0.6); }
+    .tree-dot.st-running { background: var(--blue); animation: pulse-dot 1.6s ease-in-out infinite; }
+    .tree-dot.st-queued { background: var(--purple); }
+    .tree-dot.st-pending_approval { background: var(--amber); }
+    @keyframes pulse-dot {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(79, 140, 255, 0.7); opacity: 1; }
+      50% { box-shadow: 0 0 0 5px rgba(79, 140, 255, 0); opacity: 0.75; }
+    }
+    .tree-children {
+      list-style: none; margin: 0 0 0 15px; padding: 6px 0 0 18px;
+      border-left: 1px dashed #3a435c;
+    }
+    .tree-item { position: relative; margin-top: 6px; }
+    .tree-item:first-child { margin-top: 0; }
+    .tree-item::before {
+      content: ""; position: absolute; left: -18px; top: 17px;
+      width: 16px; height: 1px; border-top: 1px dashed #3a435c;
+    }
+    .tree-item:last-child::after {
+      content: ""; position: absolute; left: -20px; top: 18px; bottom: -4px;
+      width: 4px; background: var(--card);
+    }
+    .tree-empty {
+      margin: 8px 0 0 33px; padding: 8px 12px; border-radius: 6px;
+      border: 1px dashed var(--border); color: var(--muted); font-size: 12.5px;
+      background: rgba(18, 21, 29, 0.65);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>AI Workbench Lite · 0-Token 实时看板</h1>
+    <div class="meta">
+      <span><span class="dot" id="connDot"></span> <span id="connText">连接中...</span></span>
+      <span id="daemonPid">PID: -</span>
+      <span id="lastUpdate">更新时间: -</span>
+    </div>
+  </header>
+
+  <div class="panel tree-panel">
+    <div class="panel-head">
+      <h2>实时 Agent 调用树（仅进行中 · 根节点 P0）</h2>
+      <span class="badge st-running" id="activeCountBadge">进行中: 0</span>
+    </div>
+    <div id="activeTreeContainer">连接中...</div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <h2>任务队列与实时进度</h2>
+      <div id="tasksContainer">暂无任务。通过 MCP 派单后将在此实时显示。</div>
+    </div>
+
+    <div style="display:flex; flex-direction:column; gap:16px;">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>模型额度与余额</h2>
+          <button onclick="loadQuota(true)">刷新</button>
+        </div>
+        <div id="quotaContainer">读取中...</div>
+      </div>
+
+      <div class="panel">
+        <h2>下属模型花名册</h2>
+        <div id="workersContainer">-</div>
+      </div>
+
+      <div class="panel">
+        <h2>0-Token 定时巡检日志</h2>
+        <div id="patrolContainer">-</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const fmtTime = (ts) => ts ? new Date(ts * 1000).toLocaleTimeString('zh-CN', {hour12:false}) : '-';
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+    async function postAction(id, action) {
+      await fetch(`/api/tasks/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
+    }
+
+    function pctColor(pct) {
+      if (pct >= 50) return 'var(--green)';
+      if (pct >= 20) return 'var(--amber)';
+      return 'var(--red)';
+    }
+
+    async function loadQuota(refresh = false) {
+      const container = document.getElementById('quotaContainer');
+      const prevScroll = container ? container.scrollTop : 0;
+      try {
+        const res = await fetch(refresh ? '/api/quota?refresh=1' : '/api/quota');
+        const data = await res.json();
+        const rows = Array.isArray(data.rows) ? data.rows : [];
+        let html = '';
+        if (rows.length) {
+          html = rows.map(r => {
+            const hasPct = typeof r.remaining_percent === 'number';
+            const pct = hasPct ? Math.max(0, Math.min(100, r.remaining_percent)) : null;
+            const color = hasPct ? pctColor(pct) : 'var(--text)';
+            const rightText = hasPct ? `${pct.toFixed(1)}%` : esc(r.detail || '-');
+            const bar = hasPct
+              ? `<div class="quota-track"><div class="quota-fill" style="width:${pct}%;background:${color};"></div></div>`
+              : '';
+            return `
+              <div class="quota-row">
+                <div class="quota-head">
+                  <span>${esc(r.label || r.id)}</span>
+                  <span style="color:${color};font-weight:600;">${rightText}</span>
+                </div>
+                ${bar}
+              </div>
+            `;
+          }).join('');
+        } else {
+          const msg = (data.deepseek && data.deepseek.error) ? data.deepseek.error : '暂无额度观察记录';
+          html = `<div class="sub">${esc(msg)}</div>`;
+        }
+        container.innerHTML = html;
+      } catch (_) {
+        container.innerHTML = '<div class="sub">额度接口暂不可用</div>';
+      }
+      if (container) container.scrollTop = prevScroll;
+    }
+
+    function renderTreeNode(node, nowTs, isRoot = false) {
+      const lvl = (node.level || (isRoot ? 'P0' : 'P2')).toUpperCase();
+      const status = node.status || (isRoot ? 'online' : 'queued');
+      const dotCls = ['online', 'running', 'queued', 'pending_approval'].includes(status) ? `st-${status}` : 'st-queued';
+      const children = Array.isArray(node.children) ? node.children : [];
+
+      let timingText = '';
+      if (isRoot) {
+        timingText = `活跃子任务: ${Number(node.active_count || 0)}`;
+      } else if (node.started_at) {
+        const elapsed = Math.max(0, Number(nowTs) - Number(node.started_at));
+        timingText = `已运行 ${elapsed.toFixed(1)}s`;
+      } else if (status === 'pending_approval') {
+        timingText = '待审批';
+      } else {
+        timingText = '排队等待';
+      }
+
+      const titleHtml = isRoot
+        ? `<span class="tree-title">P0 · 大总管（Chief Orchestrator）</span>`
+        : `<span class="tree-title">${esc(node.title)}</span> <span class="sub">(${esc(node.id)})</span>`;
+
+      const statusBadge = isRoot
+        ? `<span class="badge st-awaiting_review">在线统筹</span>`
+        : `<span class="badge st-${esc(status)}">${esc(status)}</span>`;
+
+      const orphanBadge = (!isRoot && node.orphan_parent)
+        ? `<span class="tree-orphan">父任务已结束 · 托管至 P0</span>`
+        : '';
+
+      const nodeHtml = `
+        <div class="tree-node ${isRoot ? 'is-root' : ''}">
+          <div class="tree-node-main">
+            <span class="tree-dot ${dotCls}"></span>
+            <span class="lvl-badge lvl-${esc(lvl)}">${esc(lvl)}</span>
+            <span class="tree-worker">${esc(node.worker_id || (isRoot ? 'orchestrator' : '-'))}</span>
+            ${titleHtml}
+            ${orphanBadge}
+          </div>
+          <div class="tree-node-meta">
+            ${statusBadge}
+            <span>${esc(timingText)}</span>
+          </div>
+        </div>
+      `;
+
+      let childrenHtml = '';
+      if (children.length) {
+        childrenHtml = `<ul class="tree-children">${children.map(c => `<li class="tree-item">${renderTreeNode(c, nowTs, false)}</li>`).join('')}</ul>`;
+      } else if (isRoot) {
+        childrenHtml = `<div class="tree-empty">当前空闲待命（仅展示进行中任务，已完成任务见下方历史列表）</div>`;
+      }
+
+      return isRoot ? `<div class="tree-root">${nodeHtml}${childrenHtml}</div>` : `${nodeHtml}${childrenHtml}`;
+    }
+
+    function render(data) {
+      document.getElementById('daemonPid').textContent = `守护进程 PID: ${data.daemon_pid}`;
+      document.getElementById('lastUpdate').textContent = `更新时间: ${fmtTime(data.ts)}`;
+
+      // SSE 防跳顶：更新 DOM 前保存各滚动容器 scrollTop，渲染后恢复
+      const elTree = document.getElementById('activeTreeContainer');
+      const elTasks = document.getElementById('tasksContainer');
+      const elWorkers = document.getElementById('workersContainer');
+      const elPatrol = document.getElementById('patrolContainer');
+      const stTree = elTree ? elTree.scrollTop : 0;
+      const stTasks = elTasks ? elTasks.scrollTop : 0;
+      const stWorkers = elWorkers ? elWorkers.scrollTop : 0;
+      const stPatrol = elPatrol ? elPatrol.scrollTop : 0;
+
+      const tree = data.active_tree || {
+        id: 'P0', level: 'P0', title: '大总管', status: 'online', active_count: 0, children: []
+      };
+      const activeCount = Number(tree.active_count || 0);
+      const countBadge = document.getElementById('activeCountBadge');
+      if (countBadge) {
+        countBadge.textContent = `进行中: ${activeCount}`;
+        countBadge.className = `badge ${activeCount > 0 ? 'st-running' : 'st-cancelled'}`;
+      }
+      if (elTree) elTree.innerHTML = renderTreeNode(tree, data.ts, true);
+
+      const wHtml = (data.workers || []).map(w => {
+        const ready = w.binary_exists !== undefined
+          ? (w.binary_exists ? 'CLI 就绪' : '未检测到 CLI')
+          : (w.api_key_configured ? 'Key 已配置' : '未配置 Key');
+        const modelInfo = w.model ? ` · ${esc(w.model)}` : '';
+        return `
+          <div class="worker-row">
+            <div><b>${esc(w.id)}</b> <span class="badge ${w.enabled ? 'st-awaiting_review' : 'st-cancelled'}">${w.enabled ? '启用' : '未启用'}</span></div>
+            <div class="sub">${esc(w.adapter)}${modelInfo} · ${esc(ready)}</div>
+          </div>
+        `;
+      }).join('');
+      elWorkers.innerHTML = wHtml || '无配置';
+
+      const pHtml = (data.patrol_logs || []).map(p => `
+        <div class="patrol-row">
+          <span class="lvl-${esc(p.level)}">[${esc(String(p.level || '').toUpperCase())}]</span>
+          <span class="sub">${fmtTime(p.ts)} · ${esc(p.check_name)}</span>
+          <div>${esc(p.message)}</div>
+        </div>
+      `).join('');
+      elPatrol.innerHTML = pHtml || '暂无巡检记录';
+
+      const tasks = data.tasks || [];
+      if (!tasks.length) {
+        elTasks.innerHTML = '<div class="sub">暂无任务。通过 MCP 派单后将在此实时显示。</div>';
+      } else {
+        elTasks.innerHTML = tasks.map(t => {
+          const dur = t.started_at ? `${((t.finished_at || data.ts) - t.started_at).toFixed(1)}s` : '-';
+          const evs = (t.recent_events || []).map(e =>
+            `<div class="ev-line">[${fmtTime(e.ts)}] (${esc(e.event_type)}) ${esc(e.content)}</div>`
+          ).join('');
+          let btns = '';
+          if (t.status === 'pending_approval') {
+            btns += `<button class="approve" onclick="postAction('${esc(t.id)}','approve')">确认派发 (L2)</button>`;
+          }
+          if (['pending_approval','queued','running'].includes(t.status)) {
+            btns += `<button class="cancel" onclick="postAction('${esc(t.id)}','cancel')">中止</button>`;
+          }
+          return `
+            <div class="task">
+              <div class="task-head">
+                <div class="task-title">${esc(t.title)} <span class="sub">(${esc(t.id)})</span></div>
+                <span class="badge st-${esc(t.status)}">${esc(t.status)}</span>
+              </div>
+              <div class="sub">模型: <b>${esc(t.worker_id)}</b> · 层级: ${esc(t.agent_level || 'P2')} · 审批: ${esc(t.tier)} · 耗时: ${dur} · 第 ${t.attempt} 次尝试 · 目录: ${esc(t.workdir)}</div>
+              ${t.summary ? `<div class="summary-box">${esc(t.summary)}</div>` : ''}
+              ${t.error ? `<div class="err-box">${esc(t.error)}</div>` : ''}
+              ${evs ? `<div class="events">${evs}</div>` : ''}
+              ${btns ? `<div class="actions">${btns}</div>` : ''}
+            </div>
+          `;
+        }).join('');
+      }
+
+      if (elTree) elTree.scrollTop = stTree;
+      if (elTasks) elTasks.scrollTop = stTasks;
+      if (elWorkers) elWorkers.scrollTop = stWorkers;
+      if (elPatrol) elPatrol.scrollTop = stPatrol;
+    }
+
+    function connect() {
+      const es = new EventSource('/api/stream');
+      es.onopen = () => {
+        document.getElementById('connDot').style.background = 'var(--green)';
+        document.getElementById('connText').textContent = '实时连接 (0-Token SSE)';
+      };
+      es.onmessage = (e) => {
+        try { render(JSON.parse(e.data)); } catch (_) {}
+      };
+      es.onerror = () => {
+        document.getElementById('connDot').style.background = 'var(--red)';
+        document.getElementById('connText').textContent = '连接断开，重连中...';
+      };
+    }
+
+    connect();
+    loadQuota(false);
+    setInterval(() => loadQuota(false), 30000);
+  </script>
+</body>
+</html>

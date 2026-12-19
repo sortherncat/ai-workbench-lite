@@ -1,0 +1,34 @@
+{
+  "defaults": {
+    "max_concurrency": 2,
+    "default_timeout_sec": 600,
+    "stall_timeout_sec": 300,
+    "patrol_interval_sec": 30,
+    "dashboard_host": "127.0.0.1",
+    "dashboard_port": 8765
+  },
+  "workers": {
+    "codex": {
+      "adapter": "codex_cli",
+      "binary": "codex",
+      "sandbox_mode": "workspace-write"
+    },
+    "codebuddy": {
+      "adapter": "codebuddy_cli",
+      "binary": "codebuddy",
+      "permission_mode": "acceptEdits"
+    },
+    "deepseek": {
+      "adapter": "openai_api",
+      "base_url": "https://api.deepseek.com",
+      "model_env": "DEEPSEEK_MODEL",
+      "api_key_env": "DEEPSEEK_API_KEY"
+    },
+    "openai": {
+      "adapter": "openai_api",
+      "base_url": "https://api.openai.com/v1",
+      "model_env": "OPENAI_MODEL",
+      "api_key_env": "OPENAI_API_KEY"
+    }
+  }
+}
